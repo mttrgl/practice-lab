@@ -1,0 +1,33 @@
+# ============ C++ / CMake ============
+build/
+build_debug/
+build_release/
+_deps/
+*.o
+*.a
+*.so
+*.out
+compile_commands.json
+CMakePresets.json
+
+# ============ Python ============
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+.Python
+*.so
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ============ IDE / OS ============
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

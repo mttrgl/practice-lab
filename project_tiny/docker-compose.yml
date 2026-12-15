@@ -1,0 +1,12 @@
+services:
+  redis:
+    image: redis:latest
+    container_name: tiny_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - tiny_redis_data:/data
+    command: redis-server --appendonly yes --save 900 1
+
+volumes:
+  tiny_redis_data:
