@@ -43,9 +43,8 @@ int main(int argc, char** argv) {
     return -3;
   }
 
-  RedisConfig redis_cfg;
-  redis_cfg.host = cfg.GetString("redis", "host", "127.0.0.1");
-  redis_cfg.port = cfg.GetInt("redis", "port", 6379);
+  auto redis_host = cfg.GetString("redis", "host", "127.0.0.1");
+  auto redis_port = cfg.GetInt("redis", "port", 6379);
 
   if(!ignore_signals()) {
     std::println(stderr, "ignore_signals failed");
@@ -53,12 +52,12 @@ int main(int argc, char** argv) {
   }
 
   auto redis = std::make_shared<RedisClient>();
-  auto ret = redis->Connect(redis_cfg);
+  auto ret = redis->Connect(redis_host, redis_port);
   if(!ret) {
     std::println("[server] redis connect failed (continue without redis): {}", static_cast<int>(ret.error()));
     redis.reset();
   } else {
-    std::println("[server] redis connected to {}:{}", redis_cfg.host, redis_cfg.port);
+    std::println("[server] redis connected to {}:{}", redis_host, redis_port);
   }
 
   TinyServer server(*kcp_endpoint);
@@ -66,9 +65,9 @@ int main(int argc, char** argv) {
     server.SetRedis(redis);
 
   if(redis) {
-    auto key_ret = server.LoadSymKey();
+    auto key_ret = server.LoadSymmetricKey();
     if(!key_ret) {
-      std::println("[server] warn: symkey load failed: {} (running without encryption)", key_ret.error());
+      std::println("[server] warn: symmetric key load failed: {} (running without encryption)", key_ret.error());
     }
   }
 

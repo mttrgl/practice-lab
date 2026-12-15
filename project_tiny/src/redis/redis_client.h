@@ -1,19 +1,12 @@
 #pragma once
 
-#include <hiredis/hiredis.h>
-
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-struct RedisConfig {
-  std::string host{"127.0.0.1"};
-  int port{6379};
-  std::string password;
-};
 
 enum class RedisError {
   ConnectFailed,
@@ -30,7 +23,7 @@ public:
   RedisClient(const RedisClient&) = delete;
   RedisClient& operator=(const RedisClient&) = delete;
 
-  auto Connect(const RedisConfig& cfg) -> std::expected<void, RedisError>;
+  auto Connect(std::string_view host, int port, std::string_view password = {}) -> std::expected<void, RedisError>;
   void Disconnect();
 
   auto Ping() -> std::expected<std::string, RedisError>;
@@ -48,12 +41,9 @@ public:
   auto RPop(std::string_view key) -> std::expected<std::optional<std::string>, RedisError>;
   auto LRange(std::string_view key, int start, int stop) -> std::expected<std::vector<std::string>, RedisError>;
 
-  bool Connected() const {
-    return m_ctx != nullptr;
-  }
+  bool Connected() const;
 
 private:
-  auto ExecArgs(int argc, const char** argv, const size_t* argvlen) -> redisReply*;
-
-  redisContext* m_ctx{nullptr};
+  struct Impl;
+  std::unique_ptr<Impl> m_impl;
 };

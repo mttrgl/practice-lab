@@ -36,7 +36,7 @@ public:
     m_redis = std::move(redis);
   }
 
-  auto LoadSymKey() -> std::expected<void, std::string>;
+  auto LoadSymmetricKey() -> std::expected<void, std::string>;
 
   bool Init();
   void Start();
@@ -72,7 +72,7 @@ private:
   std::queue<TinyMessagePtr> m_recv_queue;
 
   std::shared_ptr<RedisClient> m_redis;
-  std::string m_symkey;
+  std::string m_symmetric_key;
 
   std::atomic<bool> m_dispatch_running{false};
   std::jthread m_dispatch_thread;

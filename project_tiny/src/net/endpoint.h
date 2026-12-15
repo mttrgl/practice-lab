@@ -14,11 +14,16 @@ struct Endpoint {
   std::string ip;
   uint16_t port;
 
-  explicit operator std::string() const {
+  auto ToString() const -> std::string {
     return ip + ":" + std::to_string(port);
   }
 
-  auto SockaddrIn() const -> sockaddr_in {
+  void FromSockaddrIn(const sockaddr_in& addr) {
+    ip = inet_ntoa(addr.sin_addr);
+    port = ntohs(addr.sin_port);
+  }
+
+  auto ToSockaddrIn() const -> sockaddr_in {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
@@ -29,7 +34,7 @@ struct Endpoint {
 
 enum class EndpointResult { Success, InvalidAddr, InvalidIp, InvalidPort };
 
-static auto parse_ip_addr(std::string_view addr) -> std::expected<Endpoint, EndpointResult> {
+inline auto parse_ip_addr(std::string_view addr) -> std::expected<Endpoint, EndpointResult> {
   auto pos = addr.find(':');
   if(pos == std::string_view::npos) {
     return std::unexpected(EndpointResult::InvalidAddr);

@@ -1,17 +1,19 @@
 #include "server.h"
-
 #include "common/crypto.h"
+#include "http/base64.h"
+
+#include <netinet/in.h>
+#include <sys/poll.h>
+#include <sys/socket.h>
 
 #include <array>
 #include <cerrno>
 #include <format>
-#include <netinet/in.h>
 #include <print>
-#include <sys/poll.h>
-#include <sys/socket.h>
 #include <vector>
 
-constexpr unsigned int PollTimeoutMs = 10;
+constexpr uint32_t PollTimeoutMs = 10;
+constexpr const char* symmetric_key_redis_key = "tiny:symmetric_key";
 
 PeerKey make_peer_key(const sockaddr_in& peer) {
   uint32_t ip = ntohl(peer.sin_addr.s_addr);
@@ -26,45 +28,49 @@ TinyServer::TinyServer(const Endpoint& endpoint)
 TinyServer::~TinyServer() {
 }
 
-auto TinyServer::LoadSymKey() -> std::expected<void, std::string> {
+auto TinyServer::LoadSymmetricKey() -> std::expected<void, std::string> {
   if(!m_redis) {
     return std::unexpected("redis not available");
   }
 
-  auto val = m_redis->Get(symkey_redis_key);
+  auto val = m_redis->Get(symmetric_key_redis_key);
   if(!val) {
     return std::unexpected(std::format("redis GET failed: {}", static_cast<int>(val.error())));
   }
   if(!val->has_value()) {
-    return std::unexpected("symkey not found in redis");
+    return std::unexpected("symmetric key not found in redis");
   }
 
-  auto raw = base64_decode(val->value());
+  auto raw_opt = base64::decode(val->value());
+  if(!raw_opt.has_value()) {
+    return std::unexpected("invalid base64 symmetric key");
+  }
+  auto& raw = *raw_opt;
   if(raw.size() != 32) {
-    return std::unexpected(std::format("invalid symkey size: {} (expected 32)", raw.size()));
+    return std::unexpected(std::format("invalid symmetric key size: {} (expected 32)", raw.size()));
   }
 
-  m_symkey = raw;
-  std::println("[server] symkey loaded from redis");
+  m_symmetric_key = raw;
+  std::println("[server] symmetric key loaded from redis");
   return {};
 }
 
 bool TinyServer::Init() {
-  m_socket = std::make_shared<Socket>();
+  m_socket = std::make_shared<Socket>(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if(!m_socket->Init(m_endpoint)) {
     return false;
   }
-  if(!m_socket->SetOptions()) {
+  if(!m_socket->Bind()) {
     return false;
   }
-  if(!m_socket->Bind()) {
+  if(!m_socket->SetBufferSize()) {
     return false;
   }
   return true;
 }
 
 void TinyServer::Start() {
-  std::println("[server] start on {}", static_cast<std::string>(m_endpoint));
+  std::println("[server] start on {}", m_endpoint.ToString());
 
   std::call_once(m_start_once, [this]() {
     m_dispatch_running.store(true);
@@ -101,8 +107,8 @@ auto TinyServer::CreateSession(IUINT32 conv, const sockaddr_in& peer) -> ServerS
     m_peer_conv_map.emplace(key, conv);
   }
 
-  auto session = std::make_shared<ServerSession>();
-  if(!session->Init(m_socket, conv, peer)) {
+  auto session = std::make_shared<Session>();
+  if(!session->Init<ServerTag>(m_socket->Fd(), conv, peer)) {
     std::lock_guard lock(m_peer_conv_lock);
     m_peer_conv_map.erase(key);
     return nullptr;
@@ -151,19 +157,19 @@ void TinyServer::CleanupTimeout(IUINT32 now_ms) {
 }
 
 void TinyServer::SendEncrypted(ServerSessionPtr session, std::string_view plaintext) {
-  if(m_symkey.empty()) {
+  if(m_symmetric_key.empty()) {
     session->Send(plaintext.data(), plaintext.size());
     return;
   }
-  auto enc = xor_crypt(plaintext, m_symkey);
+  auto enc = xor_crypt(plaintext, m_symmetric_key);
   session->Send(enc.data(), enc.size());
 }
 
 void TinyServer::HandleMessage(ServerSessionPtr session, std::string_view data) {
   std::string plain;
 
-  if(!m_symkey.empty()) {
-    plain = xor_crypt(data, m_symkey);
+  if(!m_symmetric_key.empty()) {
+    plain = xor_crypt(data, m_symmetric_key);
   } else {
     plain = data;
   }
@@ -261,7 +267,8 @@ void TinyServer::NetLoop() {
       while(true) {
         sockaddr_in peer{};
         socklen_t peer_len = sizeof(peer);
-        auto n = ::recvfrom(m_socket->Fd(), raw_buf.data(), raw_buf.size(), 0, reinterpret_cast<sockaddr*>(&peer), &peer_len);
+        auto n = ::recvfrom(m_socket->Fd(), raw_buf.data(), raw_buf.size(), 0, reinterpret_cast<sockaddr*>(&peer),
+                            &peer_len);
         if(n < 0) {
           if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
             break;

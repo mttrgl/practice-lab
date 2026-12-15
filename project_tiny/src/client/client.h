@@ -21,9 +21,9 @@ public:
   auto SendRecv(std::string_view req, uint32_t timeout_ms) -> std::expected<std::string, std::string>;
 
 private:
-  std::shared_ptr<Socket> m_socket;
+  std::unique_ptr<Socket> m_socket;
   ClientSessionPtr m_session;
   sockaddr_in m_remote{};
   bool m_connected{false};
-  std::string m_symkey;
+  std::string m_symmetric_key;
 };

@@ -154,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="XOR symkey HTTP server")
+    parser = argparse.ArgumentParser(description="XOR symmetric key HTTP server")
     parser.add_argument("--config", required=True, help="ini config path")
     args = parser.parse_args()
 

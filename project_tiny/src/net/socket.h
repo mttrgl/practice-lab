@@ -1,36 +1,37 @@
 #pragma once
 
-#include "net/endpoint.h"
-
-#include <concepts>
 #include <memory>
+#include <string>
 
+class Socket;
+using SocketPtr = std::shared_ptr<Socket>;
+
+struct Endpoint;
 class Socket {
 public:
-  Socket();
-  ~Socket();
+  Socket(int fd, const Endpoint& endpoint) noexcept;
+  Socket(int family, int type, int protocol = 0) noexcept;
+
+  Socket(Socket&& other) noexcept;
+  Socket& operator=(Socket&& other) noexcept;
+  ~Socket() noexcept;
+
   Socket(const Socket&) = delete;
   Socket& operator=(const Socket&) = delete;
 
-  auto Fd() const {
-    return m_fd;
-  }
+  int Fd() const;
+  auto ToString() const -> std::string;
 
   bool Init(const Endpoint& endpoint);
   bool Bind();
-  bool SetOptions();
+  bool Listen();
+  bool Connect();
+  auto Accept() -> SocketPtr;
+
+  bool SetBufferSize();
+  bool SetNonBlocking();
 
 private:
-  int m_fd{-1};
-  Endpoint m_endpoint;
+  struct Impl;
+  std::unique_ptr<Impl> m_impl;
 };
-
-struct ServerTag {};
-struct ClientTag {};
-
-template <typename Tag>
-concept IsServerTag = std::is_same_v<Tag, ServerTag>;
-template <typename Tag>
-concept IsClientTag = std::is_same_v<Tag, ClientTag>;
-template <typename Tag>
-concept SessionTag = IsServerTag<Tag> || IsClientTag<Tag>;

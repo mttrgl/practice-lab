@@ -20,21 +20,26 @@ TinyClient::~TinyClient() {
 }
 
 bool TinyClient::Connect(const Endpoint& remote) {
-  m_remote = remote.SockaddrIn();
+  m_remote = remote.ToSockaddrIn();
 
-  auto local = Endpoint{"0.0.0.0", 0};
-  m_socket = std::make_shared<Socket>();
+  Endpoint local{"0.0.0.0", 0};
+  m_socket = std::make_unique<Socket>(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if(!m_socket->Init(local)) {
     return false;
   }
-  if(!m_socket->SetOptions()) {
+  if(!m_socket->SetBufferSize()) {
+    return false;
+  }
+  if(!m_socket->Bind()) {
     return false;
   }
 
-  auto conv = static_cast<IUINT32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+  auto conv = static_cast<IUINT32>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+          .count());
 
-  m_session = std::make_shared<ClientSession>();
-  if(!m_session->Init(m_socket, conv, m_remote)) {
+  m_session = std::make_shared<Session>();
+  if(!m_session->Init<ClientTag>(m_socket->Fd(), conv, m_remote)) {
     std::println("[client] session init failed");
     return false;
   }
@@ -59,8 +64,8 @@ auto TinyClient::SendRecv(std::string_view req, uint32_t timeout_ms) -> std::exp
   }
 
   std::string to_send;
-  if(!m_symkey.empty()) {
-    to_send = xor_crypt(req, m_symkey);
+  if(!m_symmetric_key.empty()) {
+    to_send = xor_crypt(req, m_symmetric_key);
     std::println("[client] xor-encrypted req ({} bytes)", to_send.size());
   } else {
     to_send = req;
@@ -119,8 +124,8 @@ auto TinyClient::SendRecv(std::string_view req, uint32_t timeout_ms) -> std::exp
     auto recv_n = m_session->Recv(recv_buf, sizeof(recv_buf));
     if(recv_n > 0) {
       std::string_view blob(recv_buf, static_cast<size_t>(recv_n));
-      if(!m_symkey.empty()) {
-        return xor_crypt(blob, m_symkey);
+      if(!m_symmetric_key.empty()) {
+        return xor_crypt(blob, m_symmetric_key);
       }
       return std::string(blob);
     }
