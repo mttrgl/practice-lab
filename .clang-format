@@ -18,6 +18,6 @@ AllowShortLambdasOnASingleLine: None
 PackConstructorInitializers: Never
 
 AllowShortBlocksOnASingleLine: Never
-AllowShortFunctionsOnASingleLine: None
+AllowShortFunctionsOnASingleLine: InlineOnly
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false

@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+namespace tiny::net {
 class Socket;
 using SocketPtr = std::shared_ptr<Socket>;
 
@@ -35,3 +36,5 @@ private:
   struct Impl;
   std::unique_ptr<Impl> m_impl;
 };
+
+} // namespace tiny::net

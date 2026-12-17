@@ -1,7 +1,8 @@
-#include "common/common.h"
-#include "common/path.h"
-#include "config/config.h"
 #include "server.h"
+
+#include "common/signals.h"
+#include "config/config.h"
+#include "net/endpoint.h"
 
 #include <gflags/gflags.h>
 
@@ -12,74 +13,27 @@ DEFINE_string(config, "config/config.server.ini", "config file path");
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
 
-  auto cfg_path = resolve_config_path(FLAGS_config);
-  if(!cfg_path) {
-    std::println(stderr, "config not found: {}", FLAGS_config);
-    return -1;
-  }
-  std::println("[server] config: {}", cfg_path->string());
+  ignore_signals();
 
-  Config cfg;
-  if(!cfg.Load(cfg_path->string())) {
-    std::println(stderr, "config load failed: {}", cfg_path->string());
+  auto& cfg = Config::Instance();
+  if(!cfg.Load(FLAGS_config)) {
+    std::println(stderr, "config load failed: {}", FLAGS_config);
     return -1;
   }
 
-  std::string listen_addr;
-  if(argc > 1) {
-    listen_addr = argv[1];
-  }
-  if(listen_addr.empty()) {
-    listen_addr = cfg.GetString("kcp", "listen", "");
-  }
-  if(listen_addr.empty()) {
-    std::println(stderr, "no listen address specified (argv[1] or [kcp] listen in config)");
-    return -2;
-  }
+  Endpoint endpoint;
+  endpoint.ip = cfg.GetString("server", "ip", "");
+  endpoint.port = cfg.GetInt("server", "port", 0);
 
-  auto kcp_endpoint = parse_ip_addr(listen_addr);
-  if(!kcp_endpoint) {
-    std::println(stderr, "parse kcp address failed: {}", listen_addr);
-    return -3;
-  }
-
-  auto redis_host = cfg.GetString("redis", "host", "127.0.0.1");
-  auto redis_port = cfg.GetInt("redis", "port", 6379);
-
-  if(!ignore_signals()) {
-    std::println(stderr, "ignore_signals failed");
-    return -4;
-  }
-
-  auto redis = std::make_shared<RedisClient>();
-  auto ret = redis->Connect(redis_host, redis_port);
-  if(!ret) {
-    std::println("[server] redis connect failed (continue without redis): {}", static_cast<int>(ret.error()));
-    redis.reset();
-  } else {
-    std::println("[server] redis connected to {}:{}", redis_host, redis_port);
-  }
-
-  TinyServer server(*kcp_endpoint);
-  if(redis)
-    server.SetRedis(redis);
-
-  if(redis) {
-    auto key_ret = server.LoadSymmetricKey();
-    if(!key_ret) {
-      std::println("[server] warn: symmetric key load failed: {} (running without encryption)", key_ret.error());
-    }
-  }
-
+  TinyServer server(endpoint);
   if(!server.Init()) {
-    std::println(stderr, "server Init failed");
-    return -5;
+    std::println(stderr, "server init failed");
+    return -4;
   }
   server.Start();
 
   wait_signals();
-  server.Stop();
 
-  std::println("server stopped");
+  server.Stop();
   return 0;
 }

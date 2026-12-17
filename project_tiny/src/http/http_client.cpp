@@ -2,17 +2,31 @@
 
 #include <curl/curl.h>
 
+#include <expected>
+#include <map>
+#include <memory>
 #include <print>
+#include <string>
+#include <string_view>
+
+namespace tiny::http {
 
 struct HttpClient::Impl {
   CURL* handle{nullptr};
   long timeout_ms{10000};
-  std::string user_agent{"tiny_server/1.0"};
+  std::string user_agent{"tiny_client/1.0"};
   bool verify_ssl{true};
 
   Impl() {
-    curl_global_init(CURL_GLOBAL_ALL);
+    if(curl_global_init(CURL_GLOBAL_ALL) != CURLE_OK) {
+      std::println("[http] curl_global_init failed");
+      return;
+    }
     handle = curl_easy_init();
+    if(!handle) {
+      std::println("[http] curl_easy_init failed");
+      curl_global_cleanup();
+    }
   }
 
   ~Impl() {
@@ -49,7 +63,8 @@ struct HttpClient::Impl {
     return total;
   }
 
-  auto perform(std::string_view url, const char* method, std::string_view body, std::string_view content_type) -> std::expected<HttpResponse, HttpError> {
+  auto perform(std::string_view url, const char* method, std::string_view body, std::string_view content_type)
+      -> std::expected<HttpResponse, HttpError> {
     if(!handle) {
       return std::unexpected(HttpError::EasyInitFailed);
     }
@@ -71,8 +86,8 @@ struct HttpClient::Impl {
     curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, verify_ssl ? 2L : 0L);
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
 
-    struct curl_slist* headers = nullptr;
-    if(!body.empty() || !content_type.empty()) {
+    auto* headers = static_cast<struct curl_slist*>(nullptr);
+    if(!content_type.empty()) {
       auto h = std::string("Content-Type: ") + std::string(content_type);
       headers = curl_slist_append(headers, h.c_str());
       curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
@@ -107,11 +122,13 @@ auto HttpClient::Get(std::string_view url) -> std::expected<HttpResponse, HttpEr
   return m_impl->perform(url, "GET", "", "");
 }
 
-auto HttpClient::Post(std::string_view url, std::string_view body, std::string_view content_type) -> std::expected<HttpResponse, HttpError> {
+auto HttpClient::Post(std::string_view url, std::string_view body, std::string_view content_type)
+    -> std::expected<HttpResponse, HttpError> {
   return m_impl->perform(url, "POST", body, content_type);
 }
 
-auto HttpClient::Put(std::string_view url, std::string_view body, std::string_view content_type) -> std::expected<HttpResponse, HttpError> {
+auto HttpClient::Put(std::string_view url, std::string_view body, std::string_view content_type)
+    -> std::expected<HttpResponse, HttpError> {
   return m_impl->perform(url, "PUT", body, content_type);
 }
 
@@ -130,3 +147,5 @@ void HttpClient::SetUserAgent(const std::string& ua) {
 void HttpClient::SetVerifySsl(bool verify) {
   m_impl->verify_ssl = verify;
 }
+
+} // namespace tiny::http

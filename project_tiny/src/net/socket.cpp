@@ -11,6 +11,8 @@
 #include <format>
 #include <print>
 
+namespace tiny::net {
+
 struct Socket::Impl {
   int family{-1};
   int type{-1};
@@ -20,14 +22,12 @@ struct Socket::Impl {
 
   explicit Impl(int fd, const Endpoint& endpoint) noexcept
       : fd(fd),
-        endpoint(endpoint) {
-  }
+        endpoint(endpoint) {}
 
   Impl(int family, int type, int protocol) noexcept
       : family(family),
         type(type),
-        protocol(protocol) {
-  }
+        protocol(protocol) {}
 };
 
 Socket::Socket(int fd, const Endpoint& endpoint) noexcept
@@ -135,8 +135,7 @@ auto Socket::Accept() -> SocketPtr {
   }
 
   Endpoint endpoint;
-  endpoint.ip = inet_ntoa(addr.sin_addr);
-  endpoint.port = ntohs(addr.sin_port);
+  endpoint.FromSockaddrIn(addr);
 
   auto sock = std::make_unique<Socket>(new_fd, endpoint);
   if(!sock->SetBufferSize()) {
@@ -199,3 +198,5 @@ bool Socket::SetNonBlocking() {
   }
   return true;
 }
+
+} // namespace tiny::net

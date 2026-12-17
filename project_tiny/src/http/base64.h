@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace base64 {
+namespace tiny::http::base64 {
 
 namespace detail {
 
@@ -91,7 +91,8 @@ inline std::optional<std::string> decode_impl(std::string_view s, const LookupTa
     if(v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) {
       return std::nullopt;
     }
-    std::uint32_t pack = (static_cast<std::uint32_t>(v0) << 18) | (static_cast<std::uint32_t>(v1) << 12) | (static_cast<std::uint32_t>(v2) << 6) | static_cast<std::uint32_t>(v3);
+    std::uint32_t pack = (static_cast<std::uint32_t>(v0) << 18) | (static_cast<std::uint32_t>(v1) << 12) |
+                         (static_cast<std::uint32_t>(v2) << 6) | static_cast<std::uint32_t>(v3);
     out.push_back(static_cast<char>(pack >> 16));
     out.push_back(static_cast<char>(pack >> 8));
     out.push_back(static_cast<char>(pack));
@@ -119,7 +120,8 @@ inline std::optional<std::string> decode_impl(std::string_view s, const LookupTa
     if((v2 & 0x03) != 0) {
       return std::nullopt;
     }
-    std::uint32_t pack = (static_cast<std::uint32_t>(v0) << 18) | (static_cast<std::uint32_t>(v1) << 12) | (static_cast<std::uint32_t>(v2) << 6);
+    std::uint32_t pack = (static_cast<std::uint32_t>(v0) << 18) | (static_cast<std::uint32_t>(v1) << 12) |
+                         (static_cast<std::uint32_t>(v2) << 6);
     out.push_back(static_cast<char>(pack >> 16));
     out.push_back(static_cast<char>(pack >> 8));
   }
@@ -145,4 +147,4 @@ inline std::optional<std::string> decode_url(std::string_view s) {
   return detail::decode_impl(s, detail::URL_LOOKUP);
 }
 
-} // namespace base64
+} // namespace tiny::http::base64

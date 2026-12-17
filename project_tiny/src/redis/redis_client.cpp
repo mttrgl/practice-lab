@@ -11,6 +11,28 @@
 #include <utility>
 #include <vector>
 
+namespace {
+
+auto check_ctx(redisContext* ctx) -> bool {
+  return ctx != nullptr && ctx->err == 0;
+}
+
+auto make_error_msg(RedisError e) -> std::string_view {
+  switch(e) {
+  case RedisError::ConnectFailed:
+    return "connect failed";
+  case RedisError::AuthFailed:
+    return "auth failed";
+  case RedisError::CommandFailed:
+    return "command failed";
+  case RedisError::NullReply:
+    return "null reply";
+  }
+  return "unknown";
+}
+
+} // namespace
+
 struct RedisClient::Impl {
   redisContext* ctx{nullptr};
 
@@ -19,10 +41,6 @@ struct RedisClient::Impl {
       redisFree(ctx);
       ctx = nullptr;
     }
-  }
-
-  auto exec_args(int argc, const char** argv, const size_t* argvlen) -> redisReply* {
-    return static_cast<redisReply*>(redisCommandArgv(ctx, argc, argv, argvlen));
   }
 };
 
@@ -40,10 +58,13 @@ void RedisClient::Disconnect() {
 }
 
 bool RedisClient::Connected() const {
-  return m_impl->ctx != nullptr;
+  return check_ctx(m_impl->ctx);
 }
 
-auto RedisClient::Connect(std::string_view host, int port, std::string_view password) -> std::expected<void, RedisError> {
+auto RedisClient::Connect(std::string_view host, int port, std::string_view password)
+    -> std::expected<void, RedisError> {
+  Disconnect();
+
   auto host_str = std::string(host);
   m_impl->ctx = redisConnect(host_str.c_str(), port);
   if(!m_impl->ctx || m_impl->ctx->err) {
@@ -69,10 +90,11 @@ auto RedisClient::Connect(std::string_view host, int port, std::string_view pass
 }
 
 auto RedisClient::Ping() -> std::expected<std::string, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "PING"));
-  if(!reply) {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "PING"));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type != REDIS_REPLY_STATUS) {
     freeReplyObject(reply);
     return std::unexpected(RedisError::CommandFailed);
@@ -83,7 +105,10 @@ auto RedisClient::Ping() -> std::expected<std::string, RedisError> {
 }
 
 auto RedisClient::Set(std::string_view key, std::string_view value) -> std::expected<void, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "SET %b %b", key.data(), key.size(), value.data(), value.size()));
+  if(!check_ctx(m_impl->ctx))
+    return std::unexpected(RedisError::CommandFailed);
+  auto* reply = static_cast<redisReply*>(
+      redisCommand(m_impl->ctx, "SET %b %b", key.data(), key.size(), value.data(), value.size()));
   if(!reply || reply->type != REDIS_REPLY_STATUS) {
     freeReplyObject(reply);
     return std::unexpected(RedisError::CommandFailed);
@@ -93,10 +118,11 @@ auto RedisClient::Set(std::string_view key, std::string_view value) -> std::expe
 }
 
 auto RedisClient::Get(std::string_view key) -> std::expected<std::optional<std::string>, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "GET %b", key.data(), key.size()));
-  if(!reply) {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "GET %b", key.data(), key.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type == REDIS_REPLY_NIL) {
     freeReplyObject(reply);
     return std::nullopt;
@@ -111,28 +137,35 @@ auto RedisClient::Get(std::string_view key) -> std::expected<std::optional<std::
 }
 
 auto RedisClient::Del(std::string_view key) -> std::expected<void, RedisError> {
+  if(!check_ctx(m_impl->ctx))
+    return std::unexpected(RedisError::CommandFailed);
   auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "DEL %b", key.data(), key.size()));
-  if(!reply) {
+  if(!reply)
     return std::unexpected(RedisError::CommandFailed);
-  }
   freeReplyObject(reply);
   return {};
 }
 
-auto RedisClient::HSet(std::string_view key, std::string_view field, std::string_view value) -> std::expected<void, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "HSET %b %b %b", key.data(), key.size(), field.data(), field.size(), value.data(), value.size()));
-  if(!reply) {
+auto RedisClient::HSet(std::string_view key, std::string_view field, std::string_view value)
+    -> std::expected<void, RedisError> {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "HSET %b %b %b", key.data(), key.size(),
+                                                      field.data(), field.size(), value.data(), value.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   freeReplyObject(reply);
   return {};
 }
 
-auto RedisClient::HGet(std::string_view key, std::string_view field) -> std::expected<std::optional<std::string>, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "HGET %b %b", key.data(), key.size(), field.data(), field.size()));
-  if(!reply) {
+auto RedisClient::HGet(std::string_view key, std::string_view field)
+    -> std::expected<std::optional<std::string>, RedisError> {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(
+      redisCommand(m_impl->ctx, "HGET %b %b", key.data(), key.size(), field.data(), field.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type == REDIS_REPLY_NIL) {
     freeReplyObject(reply);
     return std::nullopt;
@@ -146,14 +179,16 @@ auto RedisClient::HGet(std::string_view key, std::string_view field) -> std::exp
   return result;
 }
 
-auto RedisClient::HGetAll(std::string_view key) -> std::expected<std::vector<std::pair<std::string, std::string>>, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "HGETALL %b", key.data(), key.size()));
-  if(!reply) {
+auto RedisClient::HGetAll(std::string_view key)
+    -> std::expected<std::vector<std::pair<std::string, std::string>>, RedisError> {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "HGETALL %b", key.data(), key.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type == REDIS_REPLY_NIL) {
     freeReplyObject(reply);
-    return std::vector<std::pair<std::string, std::string>>{};
+    return {};
   }
   if(reply->type != REDIS_REPLY_ARRAY) {
     freeReplyObject(reply);
@@ -170,28 +205,33 @@ auto RedisClient::HGetAll(std::string_view key) -> std::expected<std::vector<std
 }
 
 auto RedisClient::LPush(std::string_view key, std::string_view value) -> std::expected<void, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "LPUSH %b %b", key.data(), key.size(), value.data(), value.size()));
-  if(!reply) {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(
+      redisCommand(m_impl->ctx, "LPUSH %b %b", key.data(), key.size(), value.data(), value.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   freeReplyObject(reply);
   return {};
 }
 
 auto RedisClient::RPush(std::string_view key, std::string_view value) -> std::expected<void, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "RPUSH %b %b", key.data(), key.size(), value.data(), value.size()));
-  if(!reply) {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(
+      redisCommand(m_impl->ctx, "RPUSH %b %b", key.data(), key.size(), value.data(), value.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   freeReplyObject(reply);
   return {};
 }
 
 auto RedisClient::LPop(std::string_view key) -> std::expected<std::optional<std::string>, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "LPOP %b", key.data(), key.size()));
-  if(!reply) {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "LPOP %b", key.data(), key.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type == REDIS_REPLY_NIL) {
     freeReplyObject(reply);
     return std::nullopt;
@@ -206,10 +246,11 @@ auto RedisClient::LPop(std::string_view key) -> std::expected<std::optional<std:
 }
 
 auto RedisClient::RPop(std::string_view key) -> std::expected<std::optional<std::string>, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "RPOP %b", key.data(), key.size()));
-  if(!reply) {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "RPOP %b", key.data(), key.size()));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type == REDIS_REPLY_NIL) {
     freeReplyObject(reply);
     return std::nullopt;
@@ -223,11 +264,14 @@ auto RedisClient::RPop(std::string_view key) -> std::expected<std::optional<std:
   return result;
 }
 
-auto RedisClient::LRange(std::string_view key, int start, int stop) -> std::expected<std::vector<std::string>, RedisError> {
-  auto* reply = static_cast<redisReply*>(redisCommand(m_impl->ctx, "LRANGE %b %d %d", key.data(), key.size(), start, stop));
-  if(!reply) {
+auto RedisClient::LRange(std::string_view key, int start, int stop)
+    -> std::expected<std::vector<std::string>, RedisError> {
+  if(!check_ctx(m_impl->ctx))
     return std::unexpected(RedisError::CommandFailed);
-  }
+  auto* reply =
+      static_cast<redisReply*>(redisCommand(m_impl->ctx, "LRANGE %b %d %d", key.data(), key.size(), start, stop));
+  if(!reply)
+    return std::unexpected(RedisError::CommandFailed);
   if(reply->type != REDIS_REPLY_ARRAY) {
     freeReplyObject(reply);
     return std::unexpected(RedisError::CommandFailed);

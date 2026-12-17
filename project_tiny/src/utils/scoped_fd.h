@@ -1,13 +1,12 @@
 #pragma once
 
-namespace utils {
+namespace tiny::utils {
 
 class scoped_fd {
 public:
   scoped_fd() = default;
   explicit scoped_fd(int fd) noexcept
-      : m_fd(fd) {
-  }
+      : m_fd(fd) {}
 
   ~scoped_fd() noexcept;
 
@@ -26,18 +25,12 @@ public:
     other.m_fd = -1;
   }
 
-  void set(int fd) noexcept {
-    m_fd = fd;
-  }
-  int get() const noexcept {
-    return m_fd;
-  }
-  void release() noexcept {
-    m_fd = -1;
-  }
+  void set(int fd) noexcept { m_fd = fd; }
+  int get() const noexcept { return m_fd; }
+  void release() noexcept { m_fd = -1; }
 
 private:
   int m_fd{-1};
 };
 
-} // namespace utils
+} // namespace tiny::utils

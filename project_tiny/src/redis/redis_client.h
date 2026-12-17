@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/singleton.h"
+
 #include <expected>
 #include <memory>
 #include <optional>
@@ -8,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+namespace tiny::redis {
+
 enum class RedisError {
   ConnectFailed,
   AuthFailed,
@@ -15,14 +19,10 @@ enum class RedisError {
   NullReply,
 };
 
-class RedisClient {
+class RedisClient final : public tiny::common::Singleton<RedisClient> {
+  friend class tiny::common::Singleton<RedisClient>;
+
 public:
-  RedisClient();
-  ~RedisClient();
-
-  RedisClient(const RedisClient&) = delete;
-  RedisClient& operator=(const RedisClient&) = delete;
-
   auto Connect(std::string_view host, int port, std::string_view password = {}) -> std::expected<void, RedisError>;
   void Disconnect();
 
@@ -44,6 +44,11 @@ public:
   bool Connected() const;
 
 private:
+  RedisClient();
+  ~RedisClient();
+
   struct Impl;
   std::unique_ptr<Impl> m_impl;
 };
+
+} // namespace tiny::redis

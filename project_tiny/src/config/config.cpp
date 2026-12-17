@@ -2,10 +2,33 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
+#include <print>
+#include <string_view>
 
 namespace {
+
+inline auto resolve_config_path(std::string_view filename) -> std::optional<std::filesystem::path> {
+  std::error_code ec;
+  std::filesystem::path p = filename;
+  if(std::filesystem::is_regular_file(p, ec)) {
+    return std::filesystem::absolute(p);
+  }
+
+  auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  if(ec) {
+    return std::nullopt;
+  }
+
+  auto candidate = exe.parent_path().parent_path() / filename;
+  if(!std::filesystem::is_regular_file(candidate, ec)) {
+    return std::nullopt;
+  }
+  return std::filesystem::absolute(candidate);
+}
 
 auto trim(std::string_view s) -> std::string {
   auto start = s.find_first_not_of(" \t\r\n");
@@ -18,6 +41,8 @@ auto trim(std::string_view s) -> std::string {
 
 } // namespace
 
+namespace tiny::config {
+
 struct Config::Impl {
   std::map<std::string, std::map<std::string, std::string>> data;
 };
@@ -25,10 +50,18 @@ struct Config::Impl {
 Config::Config()
     : m_impl(std::make_unique<Impl>()) {
 }
+
 Config::~Config() = default;
 
-bool Config::Load(std::string_view path) {
-  std::ifstream f{std::string(path)};
+auto Config::Load(std::string_view path) -> bool {
+  auto cfg_path = resolve_config_path(path);
+  if(!cfg_path) {
+    std::println(stderr, "config not found: {}", path);
+    return false;
+  }
+  std::println("[client] config: {}", cfg_path->string());
+
+  std::ifstream f(cfg_path->string());
   if(!f.is_open()) {
     return false;
   }
@@ -91,3 +124,5 @@ auto Config::GetBool(std::string_view section, std::string_view key, bool def) c
   });
   return s == "1" || s == "true" || s == "yes" || s == "on";
 }
+
+} // namespace tiny::config

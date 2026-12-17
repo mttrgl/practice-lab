@@ -1,137 +1,106 @@
 #include "client.h"
+
 #include "common/crypto.h"
-#include "ikcp.h"
+#include "http/http_client.h"
+#include "net/endpoint.h"
+#include "net/session.h"
+#include "net/socket.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/poll.h>
 #include <sys/socket.h>
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <expected>
 #include <format>
+#include <jthread>
+#include <once_flag>
 #include <print>
+#include <string>
 
-TinyClient::TinyClient() = default;
+struct TinyClient::Impl {
+  Endpoint m_global_addr;
+  Endpoint m_remote;
+  HttpClient& m_http = HttpClient::Instance();
 
-TinyClient::~TinyClient() {
-  Close();
+  std::shared_ptr<Socket> m_socket;
+  ClientSessionPtr m_session;
+
+  std::string m_client_id;
+  std::string m_symmetric_key;
+
+  std::atomic<bool> m_connected{false};
+  std::atomic<bool> m_running{false};
+  std::once_flag m_start_once;
+  std::jthread m_net_thread;
+
+  bool Init(const Endpoint& remote) {
+    m_remote = remote;
+
+    m_socket = std::make_shared<Socket>(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if(!m_socket->Init(m_remote))
+      return false;
+    if(!m_socket->SetBufferSize())
+      return false;
+    if(!m_socket->SetNonBlocking())
+      return false;
+
+    return true;
+  }
+
+  bool Connect() {
+    auto conv = static_cast<IUINT32>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+
+    m_session = std::make_shared<Session>();
+    if(!m_session->Init<ClientTag>(m_socket->Fd(), conv, m_remote)) {
+      std::println("[client] session init failed");
+      return false;
+    }
+
+    m_connected = true;
+    std::println("[client] connected to {}:{} conv={}", m_remote.ip, m_remote.port, conv);
+    return true;
+  }
+
+  void Run() {
+    if(!Connect()) {
+      std::println("[client] connect failed");
+      return;
+    }
+    while(m_running.load(std::memory_order_relaxed)) {
+      m_session->Update(kcp_now_ms());
+    }
+  }
+};
+
+TinyClient::TinyClient()
+    : m_impl(std::make_unique<Impl>()) {
 }
 
-bool TinyClient::Connect(const Endpoint& remote) {
-  m_remote = remote.ToSockaddrIn();
+TinyClient::~TinyClient() = default;
 
-  Endpoint local{"0.0.0.0", 0};
-  m_socket = std::make_unique<Socket>(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-  if(!m_socket->Init(local)) {
-    return false;
-  }
-  if(!m_socket->SetBufferSize()) {
-    return false;
-  }
-  if(!m_socket->Bind()) {
-    return false;
-  }
+bool TinyClient::Init(const Endpoint& remote) {
+  return m_impl->Init(remote);
+}
 
-  auto conv = static_cast<IUINT32>(
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
-          .count());
-
-  m_session = std::make_shared<Session>();
-  if(!m_session->Init<ClientTag>(m_socket->Fd(), conv, m_remote)) {
-    std::println("[client] session init failed");
-    return false;
-  }
-
-  m_connected = true;
-  std::println("[client] connected to {}:{} conv={}", remote.ip, remote.port, conv);
-  return true;
+void TinyClient::Start() {
+  std::call_once(m_impl->m_start_once, [this]() {
+    m_impl->m_running.store(true, std::memory_order_relaxed);
+    m_impl->m_net_thread = std::jthread([this]() {
+      m_impl->Run();
+    });
+  });
 }
 
 void TinyClient::Close() {
-  if(m_socket && m_socket->Fd() >= 0) {
-    ::shutdown(m_socket->Fd(), SHUT_RDWR);
+  m_impl->m_running.store(false, std::memory_order_relaxed);
+  if(m_impl->m_net_thread.joinable()) {
+    m_impl->m_net_thread.join();
   }
-  m_session.reset();
-  m_socket.reset();
-  m_connected = false;
-}
-
-auto TinyClient::SendRecv(std::string_view req, uint32_t timeout_ms) -> std::expected<std::string, std::string> {
-  if(!m_connected || !m_session) {
-    return std::unexpected("not connected");
-  }
-
-  std::string to_send;
-  if(!m_symmetric_key.empty()) {
-    to_send = xor_crypt(req, m_symmetric_key);
-    std::println("[client] xor-encrypted req ({} bytes)", to_send.size());
-  } else {
-    to_send = req;
-  }
-
-  auto ret = m_session->Send(to_send.data(), to_send.size());
-  if(ret < 0) {
-    return std::unexpected(std::format("kcp send failed: {}", ret));
-  }
-
-  auto now = kcp_now_ms();
-  m_session->Update(now);
-
-  char raw_buf[65536];
-  char recv_buf[65536];
-  auto start = now;
-
-  while((kcp_now_ms() - start) < timeout_ms) {
-    auto remaining = timeout_ms - (kcp_now_ms() - start);
-    if(remaining == 0) {
-      break;
-    }
-
-    pollfd pfd{m_socket->Fd(), POLLIN, 0};
-    auto pr = ::poll(&pfd, 1, static_cast<int>(remaining));
-    if(pr < 0) {
-      if(errno == EINTR) {
-        continue;
-      }
-      return std::unexpected(std::format("poll failed: {}", errno));
-    }
-    if(pr == 0) {
-      m_session->Update(kcp_now_ms());
-      continue;
-    }
-
-    if(pfd.revents & POLLIN) {
-      while(true) {
-        sockaddr_in from{};
-        socklen_t from_len = sizeof(from);
-        auto n = ::recvfrom(m_socket->Fd(), raw_buf, sizeof(raw_buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
-        if(n < 0) {
-          if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-            break;
-          }
-          return std::unexpected(std::format("recvfrom failed: {}", errno));
-        }
-        if(n == 0) {
-          continue;
-        }
-
-        m_session->Input(raw_buf, static_cast<size_t>(n));
-      }
-    }
-
-    auto recv_n = m_session->Recv(recv_buf, sizeof(recv_buf));
-    if(recv_n > 0) {
-      std::string_view blob(recv_buf, static_cast<size_t>(recv_n));
-      if(!m_symmetric_key.empty()) {
-        return xor_crypt(blob, m_symmetric_key);
-      }
-      return std::string(blob);
-    }
-
-    m_session->Update(kcp_now_ms());
-  }
-
-  return std::unexpected("timeout waiting for response");
 }

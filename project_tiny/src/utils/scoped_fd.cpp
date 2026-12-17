@@ -2,7 +2,7 @@
 
 #include <unistd.h>
 
-namespace utils {
+namespace tiny::utils {
 
 scoped_fd::~scoped_fd() noexcept {
   if(m_fd > 0) {
@@ -11,4 +11,4 @@ scoped_fd::~scoped_fd() noexcept {
   m_fd = -1;
 }
 
-} // namespace utils
+} // namespace tiny::utils

@@ -2,17 +2,18 @@
 
 #include <csignal>
 
-inline auto ignore_signals() -> bool {
+namespace tiny::common {
+
+inline void ignore_signals() {
   struct sigaction sa{};
   sa.sa_handler = SIG_IGN;
   sigemptyset(&sa.sa_mask);
   sa.sa_flags = 0;
 
-  auto ret = sigaction(SIGPIPE, &sa, nullptr);
-  return ret == 0;
+  sigaction(SIGPIPE, &sa, nullptr);
 }
 
-inline auto wait_signals() {
+inline void wait_signals() {
   sigset_t wait;
   sigemptyset(&wait);
   sigaddset(&wait, SIGINT);
@@ -24,3 +25,5 @@ inline auto wait_signals() {
     sigwait(&wait, &sig);
   } while(sig != SIGINT && sig != SIGTERM);
 }
+
+} // namespace tiny::common

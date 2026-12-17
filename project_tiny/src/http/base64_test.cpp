@@ -10,11 +10,11 @@
 
 namespace {
 
-using base64::decode;
-using base64::encode;
+using tiny::http::base64::decode;
+using tiny::http::base64::encode;
 
-using base64::encode_url;
-using base64::decode_url;
+using tiny::http::base64::decode_url;
+using tiny::http::base64::encode_url;
 
 struct EncodingCase {
   const char* raw;
@@ -23,8 +23,16 @@ struct EncodingCase {
 };
 
 constexpr EncodingCase kRfc4648Cases[] = {
-    {"", 0, ""},        {"f", 1, "Zg=="},  {"fo", 2, "Zm8="}, {"foo", 3, "Zm9v"}, {"foob", 4, "Zm9vYg=="}, {"fooba", 5, "Zm9vYmE="}, {"foobar", 6, "Zm9vYmFy"},
-    {"Man", 3, "TWFu"}, {"Ma", 2, "TWE="}, {"M", 1, "TQ=="},
+    {"", 0, ""},
+    {"f", 1, "Zg=="},
+    {"fo", 2, "Zm8="},
+    {"foo", 3, "Zm9v"},
+    {"foob", 4, "Zm9vYg=="},
+    {"fooba", 5, "Zm9vYmE="},
+    {"foobar", 6, "Zm9vYmFy"},
+    {"Man", 3, "TWFu"},
+    {"Ma", 2, "TWE="},
+    {"M", 1, "TQ=="},
 };
 
 TEST(Base64, EncodeRfc4648) {
